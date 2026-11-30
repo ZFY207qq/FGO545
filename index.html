@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<!-- FGO 剧情文本导出（单文件版）
+     数据来源：Atlas Academy 公开接口
+     直接放到任意静态托管即可使用（GitHub Pages / Netlify 等） -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>FGO 剧情文本导出</title>
+<style>
+/* FGO 剧情文本导出 · 网页版（手机优先） */
+
+:root {
+  --bg: #0f172a;
+  --card: #1e293b;
+  --panel: #111c30;
+  --fg: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --green: #22c55e;
+  --purple: #7c3aed;
+  --line: #334155;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+               "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  overscroll-behavior-y: contain;
+}
+
+body { padding-bottom: 84px; }
+
+/* ---------------- 顶栏 ---------------- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(15, 23, 42, .96);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px 10px;
+}
+.title {
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.title .sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+#curWar {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--accent);
+  min-height: 19px;
+}
+
+/* ---------------- 折叠面板 ---------------- */
+.panel {
+  margin: 10px 12px;
+  background: var(--card);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+.panel-head .arrow {
+  color: var(--muted);
+  font-size: 13px;
+  transition: transform .15s;
+}
+.panel-head.open .arrow { transform: rotate(90deg); }
+.panel-body { padding: 0 12px 12px; }
+.panel-body.hidden { display: none; }
+
+/* ---------------- 行 ---------------- */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 10px;
+  margin: 3px 0;
+  background: var(--panel);
+  border-radius: 9px;
+  cursor: pointer;
+  user-select: none;
+}
+.row:active { filter: brightness(1.25); }
+.row.active { outline: 2px solid var(--accent); }
+.row .name { flex: 1; font-size: 14px; word-break: break-all; }
+
+.item-row { padding: 9px 10px; }
+.item-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+.war-row .name { color: var(--fg); }
+
+.sub-title {
+  margin: 12px 4px 4px;
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.hint {
+  padding: 16px 10px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------------- 类型开关 ---------------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chip {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg);
+  border-radius: 20px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.chip.on { background: rgba(56, 189, 248, .18); border-color: var(--accent); color: var(--accent); }
+.chip.part { background: rgba(56, 189, 248, .09); border-color: var(--line); }
+.chip.small { padding: 6px 11px; font-size: 12px; color: var(--muted); }
+
+/* ---------------- 设置 ---------------- */
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid rgba(51, 65, 85, .5);
+}
+.set-row:last-of-type { border-bottom: 0; }
+.set-label { font-size: 14px; flex: 1; }
+.set-hint { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.set-input {
+  width: 130px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  font-family: inherit;
+}
+.set-opts { display: flex; gap: 6px; }
+.seg {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.seg.on { background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }
+.switch-row { cursor: pointer; }
+.switch-row input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.set-text { flex: 1; }
+
+/* ---------------- 按钮 ---------------- */
+.btn {
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 15px;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn.primary { background: var(--accent); color: #0b1220; }
+.btn.green { background: var(--green); color: #0b1220; }
+.btn.ghost {
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.btn.wide { width: 100%; margin-top: 10px; }
+.btn:disabled { opacity: .45; }
+
+/* ---------------- 底部操作栏 ---------------- */
+.actionbar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 30;
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, .97);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+}
+.actionbar .btn { flex: 1; padding: 13px 10px; }
+
+/* ---------------- 状态栏 ---------------- */
+#status {
+  position: fixed;
+  left: 0; right: 0;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 25;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(15, 23, 42, .85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------- 预览 ---------------- */
+#previewWrap {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+#previewWrap.hidden { display: none; }
+.preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.preview-tools { display: flex; gap: 8px; }
+#preview {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  padding: 12px 14px;
+  background: #0b1220;
+  color: var(--fg);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  resize: none;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.hidden { display: none !important; }
+
+/* 平板/桌面：稍微宽一点，别拉满整屏 */
+@media (min-width: 720px) {
+  body { max-width: 760px; margin: 0 auto; padding-bottom: 84px; }
+  .actionbar { max-width: 760px; margin: 0 auto; }
+  #status { max-width: 760px; margin: 0 auto; }
+}
+
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="title">
+    <span>FGO 剧情文本导出</span>
+    <span class="sub">手机版</span>
+  </div>
+  <div id="curWar">还没选章节</div>
+</div>
+
+<!-- ① 章节 -->
+<section class="panel">
+  <div class="panel-head open" data-toggle="warPanel">
+    <span>① 选章节</span><span class="arrow">▶</span>
+  </div>
+  <div class="panel-body" id="warPanel">
+    <div id="warList"></div>
+  </div>
+</section>
+
+<!-- ② 内容 -->
+<section class="panel hidden" id="contentPanel">
+  <div class="panel-head open" data-toggle="contentBody">
+    <span>② 勾内容</span><span class="arrow">▶</span>
+  </div>
+  <div class="panel-body" id="contentBody">
+    <div class="chips" id="typeBar"></div>
+    <div id="itemList"></div>
+  </div>
+</section>
+
+<!-- ③ 设置 -->
+<section class="panel">
+  <div class="panel-head" data-toggle="settingsPanel">
+    <span>③ 定制选项</span><span class="arrow">▶</span>
+  </div>
+  <div class="panel-body hidden" id="settingsPanel">
+    <div id="settingsBody"></div>
+  </div>
+</section>
+
+<!-- 状态 -->
+<div id="status">准备中…</div>
+
+<!-- 底部操作 -->
+<div class="actionbar">
+  <button class="btn ghost" id="btnPreview">预览</button>
+  <button class="btn primary" id="btnGen">生成并下载</button>
+</div>
+
+<!-- 预览层 -->
+<div id="previewWrap" class="hidden">
+  <div class="preview-head">
+    <span>预览</span>
+    <div class="preview-tools">
+      <button class="btn ghost" id="btnCopy" style="padding:8px 14px;font-size:13px">复制全文</button>
+      <button class="btn ghost" id="btnClosePreview" style="padding:8px 14px;font-size:13px">关闭</button>
+    </div>
+  </div>
+  <textarea id="preview" readonly></textarea>
+</div>
+
+<script>
+/* FGO 剧本解析 —— 与 fgo-script/parser.py 等价的 JS 版。
+ *
+ * 浏览器和 Node 都能跑（不依赖 DOM），方便做对照测试。
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.FgoParser = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- 标签
+  var RUBY = /\[#([^\]:]+):([^\]]+)\]/g;      // [#正文:注音]
+  var BARE = /\[#([^\]]+)\]/g;                 // [#正文]
+  var GENDER = /\[&([^:\]]+):([^\]]+)\]/g;     // [&男:女]
+  var COLOR = /\[([0-9a-fA-F]{6})\]/g;         // [51d4ff]
+  var COLOR_END = /\[-\]/g;                    // [-]
+  var BREAK = /\[r\]/g;
+  var LINE = /\[line\s*(\d*)\]/g;
+  var COMMAND = /\[[^\]]*\]/g;
+  var CHARA_SET = /^\[charaSet\s+(\w+)\s+(\d+)\s+\d+\s+(.*?)\]/;
+  var SCENE = /^\[scene\s+(\d+)\]/;
+  var SPEAKER = /^＠(.+)$/;
+  var CHOICE = /^？(\d+)?[：:](.*)$/;
+  var CHOICE_END = /^？[！!]$/;
+
+  var COLOR_NAMES = {
+    'ff0000': '红', '51d4ff': '蓝', 'ffffff': '白',
+    'ffff00': '黄', '00ff00': '绿', 'ff8000': '橙',
+    '8000ff': '紫', '00ffff': '青', 'ff00ff': '品红',
+    '000000': '黑', 'c0c0c0': '灰'
+  };
+
+  var BARE_NOTE = '（此处原文即为标点，不是截断，也不是识别错误）';
+
+  // ---------------------------------------------------------------- 样式
+  function Style(opt) {
+    opt = opt || {};
+    this.mcName = opt.mcName || '藤丸立香';
+    this.gender = (opt.gender === 'male') ? 'male' : 'female';
+    this.bar = (opt.bar === 'long') ? 'long' : 'short';
+    this.transitions = opt.transitions !== false;
+    this.colors = opt.colors !== false;
+    this.annotateBare = opt.annotateBare !== false;
+    this.ruby = opt.ruby !== false;
+  }
+
+  Style.prototype.bars = function () {
+    if (this.bar === 'short') {
+      return { chapter: '════', section: '━━━', branch: '───' };
+    }
+    return {
+      chapter: repeat('═', 64),
+      section: repeat('━', 64),
+      branch: repeat('─', 32)
+    };
+  };
+
+  function repeat(s, n) {
+    var out = '';
+    for (var i = 0; i < n; i++) out += s;
+    return out;
+  }
+
+  function asStyle(s) {
+    if (s instanceof Style) return s;
+    if (typeof s === 'string') return new Style({ mcName: s });
+    return new Style();
+  }
+
+  function colorName(code) {
+    var k = String(code).toLowerCase();
+    return COLOR_NAMES[k] || ('#' + String(code).toUpperCase());
+  }
+
+  // ---------------------------------------------------------------- 清洗
+  function cleanText(raw, style) {
+    var st = asStyle(style);
+    var s = String(raw == null ? '' : raw);
+
+    // 1) 玩家名
+    s = s.split('[%1]').join(st.mcName);
+
+    // 2) 性别差分
+    s = s.replace(GENDER, function (_m, a, b) {
+      return (st.gender === 'male') ? a : b;
+    });
+
+    // 3) 注音：有冒号的并进正文，没冒号的只脱括号
+    if (st.ruby) {
+      s = s.replace(RUBY, function (_m, body, ruby) { return body + '〈' + ruby + '〉'; });
+      s = s.replace(BARE, function (_m, body) { return body; });
+    } else {
+      s = s.replace(RUBY, function (_m, body) { return body; });
+      s = s.replace(BARE, function (_m, body) { return body; });
+    }
+
+    // 4) 颜色：框起来注明颜色
+    if (st.colors) {
+      s = s.replace(COLOR, function (_m, code) { return '『' + colorName(code) + '：'; });
+      s = s.replace(COLOR_END, '』');
+    }
+
+    // 5) 换行
+    s = s.replace(BREAK, '\n');
+    s = s.replace(LINE, '\n');
+
+    // 6) 其余指令全删
+    s = s.replace(COMMAND, '');
+
+    s = s.split('\u3000').join(' ');
+    return s.split('\n').map(function (ln) { return ln.replace(/\s+$/, ''); })
+            .join('\n').trim();
+  }
+
+  // ---------------------------------------------------------------- 结构
+  function Message(speaker, text) { this.kind = 'msg'; this.speaker = speaker || ''; this.text = text || ''; }
+  function Note(text) { this.kind = 'note'; this.text = text || ''; }
+  function Branch(text, body) { this.kind = 'branch'; this.text = text || ''; this.body = body || []; }
+  function ChoiceGroup(branches) { this.kind = 'group'; this.branches = branches || []; }
+
+  function onlyPunct(text) {
+    var s = String(text || '').trim();
+    if (!s) return false;
+    return !/[0-9A-Za-z\u4e00-\u9fff]/.test(s);
+  }
+
+  // ---------------------------------------------------------------- 解析
+  function parseScript(raw, style) {
+    var st = asStyle(style);
+    var lines = String(raw == null ? '' : raw).split(/\r?\n/);
+
+    // 登记槽位真名
+    var slots = {};
+    lines.forEach(function (ln) {
+      var m = CHARA_SET.exec(ln.trim());
+      if (m) slots[m[1]] = cleanText(m[3], new Style({
+        mcName: st.mcName, gender: st.gender, bar: st.bar,
+        transitions: st.transitions, colors: false,
+        annotateBare: st.annotateBare, ruby: st.ruby
+      }));
+    });
+
+    var result = [];
+    var speaker = '';
+    var buffer = [];
+    var group = null;
+    var branch = null;
+    var lastScene = null;
+
+    function target() { return branch ? branch.body : result; }
+
+    function flush() {
+      var text = cleanText(buffer.join('\n'), st);
+      if (text || speaker) target().push(new Message(speaker, text));
+      speaker = '';
+      buffer = [];
+    }
+
+    function closeGroup() {
+      flush();
+      if (group) {
+        var keep = group.branches.filter(function (b) { return b.text || b.body.length; });
+        if (keep.length) {
+          group.branches = keep;
+          result.push(group);
+        }
+      }
+      group = null;
+      branch = null;
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      if (line.charAt(0) === '＄') continue;
+
+      // 场景切换：只在编号变化时留一行
+      var ms = SCENE.exec(line);
+      if (ms) {
+        var code = ms[1];
+        if (st.transitions && lastScene !== null && code !== lastScene) {
+          closeGroup();
+          result.push(new Note('［场景切换］'));
+        }
+        lastScene = code;
+        continue;
+      }
+
+      if (CHOICE_END.test(line)) { closeGroup(); continue; }
+
+      var mc = CHOICE.exec(line);
+      if (mc) {
+        if (branch) flush();
+        if (!group) { flush(); group = new ChoiceGroup(); }
+        branch = new Branch(cleanText(mc[2] || '', st));
+        group.branches.push(branch);
+        continue;
+      }
+
+      var mk = SPEAKER.exec(line);
+      if (mk) {
+        flush();
+        var colorFree = new Style({
+          mcName: st.mcName, gender: st.gender, bar: st.bar,
+          transitions: st.transitions, colors: false,
+          annotateBare: st.annotateBare, ruby: st.ruby
+        });
+        var name = cleanText(mk[1].trim(), colorFree);
+        var pos = name.indexOf('：');
+        var slot = pos >= 0 ? name.slice(0, pos) : name;
+        var shown = pos >= 0 ? name.slice(pos + 1) : '';
+        if (shown.trim()) {
+          // 有显示名就照用。`＠A：？？？` 的问号是游戏故意的，不能换成真名。
+          name = shown.trim();
+        } else if (Object.prototype.hasOwnProperty.call(slots, slot)) {
+          // 只有写成 `＠A`（没给显示名）时才回退到槽位真名
+          name = slots[slot];
+        }
+        speaker = name;
+        continue;
+      }
+
+      if (line === '[k]') { flush(); continue; }
+
+      var cleaned = cleanText(line, st);
+      if (cleaned) buffer.push(cleaned);
+    }
+
+    closeGroup();
+    flush();
+    return result;
+  }
+
+  // ---------------------------------------------------------------- 输出
+  function toTextCounted(messages, style, section, startPair, startChoice) {
+    var st = asStyle(style);
+    var sec = (typeof section === 'string') ? section : pad2(section || 0);
+    var bars = st.bars();
+    var out = [];
+    var pairIdx = (startPair || 1) - 1;
+    var choiceIdx = (startChoice || 1) - 1;
+
+    function noteLine(text) {
+      out.push(bars.section + ' ' + text + ' ' + bars.section);
+    }
+
+    function emitPair(label, msg, indent) {
+      indent = indent || '';
+      if (msg.speaker) out.push(indent + label + ' ［' + msg.speaker + '］');
+      else out.push(indent + label + ' ［旁白］');
+      var text = msg.text;
+      if (st.annotateBare && onlyPunct(text)) {
+        text = text ? (text + BARE_NOTE) : BARE_NOTE;
+      }
+      if (text) {
+        text.split('\n').forEach(function (ln) { out.push(indent + ln); });
+      }
+    }
+
+    for (var i = 0; i < messages.length; i++) {
+      var item = messages[i];
+      var hasAfter = i < messages.length - 1;
+
+      if (item.kind === 'note') {
+        noteLine(item.text);
+        out.push('');
+        continue;
+      }
+
+      if (item.kind === 'group') {
+        choiceIdx += 1;
+        var gid = sec + '-' + choiceIdx;
+        var branches = item.branches;
+        var single = branches.length === 1;
+        var silent = branches.every(function (b) { return !b.body.length; });
+
+        var head = '<' + gid + '> ［选项';
+        if (single) head += ' · 唯一选项';
+        head += '］';
+        out.push(head);
+        out.push('');
+
+        if (silent) {
+          branches.forEach(function (br, k) {
+            out.push('  ' + (k + 1) + '. ' + br.text);
+          });
+          out.push('');
+          out.push(single ? '（唯一选项，无分支差异）'
+                          : '（' + branches.length + ' 个选项均无后续差异 · 无分支）');
+          out.push('');
+          if (hasAfter) { noteLine('此处汇合 · 以下为共同剧情'); out.push(''); }
+          continue;
+        }
+
+        branches.forEach(function (br, k) {
+          var idx = k + 1;
+          var title = single ? '唯一选项' : ('选 ' + idx);
+          out.push(bars.section + ' ' + title + ' ' + bars.section);
+          out.push('  ' + idx + '. ' + br.text);
+          out.push('');
+          if (!br.body.length) {
+            out.push('  （此项无后续差异，直接汇合）');
+            out.push('');
+            return;
+          }
+          br.body.forEach(function (sub, j) {
+            if (sub.kind === 'note') {
+              noteLine(sub.text);
+              out.push('');
+              return;
+            }
+            emitPair('(' + gid + '▸' + idx + '-' + (j + 1) + ')', sub, '  ');
+            out.push('');
+          });
+        });
+
+        if (hasAfter) { noteLine('分支结束 · 以下为共同剧情'); out.push(''); }
+        continue;
+      }
+
+      pairIdx += 1;
+      emitPair('(' + sec + '-' + pairIdx + ')', item);
+      out.push('');
+    }
+
+    var text = out.join('\n').replace(/\s+$/, '');
+    return {
+      text: text ? (text + '\n') : '',
+      nextPair: pairIdx + 1,
+      nextChoice: choiceIdx + 1
+    };
+  }
+
+  function toText(messages, style, section, startPair, startChoice) {
+    return toTextCounted(messages, style, section, startPair, startChoice).text;
+  }
+
+  function pad2(n) {
+    n = Number(n) || 0;
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  return {
+    Style: Style,
+    cleanText: cleanText,
+    parseScript: parseScript,
+    toText: toText,
+    toTextCounted: toTextCounted,
+    onlyPunct: onlyPunct,
+    BARE_NOTE: BARE_NOTE,
+    COLOR_NAMES: COLOR_NAMES,
+    pad2: pad2
+  };
+});
+
+</script>
+<script>
+/* FGO 剧情文本导出 —— 网页版（手机优先） */
+'use strict';
+
+var API = 'https://api.atlasacademy.io/nice/CN';
+var CFG_KEY = 'fgo.cfg.v1';
+var PICK_KEY = 'fgo.picked.v1';
+var WAR_CACHE = 'fgo.war.v1.';
+
+// 内置章节表（省得每次开都要扫一遍）
+var WARS = [
+  { id: 100, name: '特异点F 燃烧污染都市 冬木' },
+  { id: 101, name: '第一特异点 邪龙百年战争 奥尔良' },
+  { id: 102, name: '第二特异点 永续疯狂帝国 七丘之城' },
+  { id: 103, name: '第三特异点 封锁终局四海 俄刻阿诺斯' },
+  { id: 104, name: '第四特异点 死界魔雾都市 伦敦' },
+  { id: 105, name: '第五特异点 北美神话大战 合众为一' },
+  { id: 106, name: '第六特异点 神圣圆桌领域 卡美洛' },
+  { id: 107, name: '第七特异点 绝对魔兽战线 巴比伦尼亚' },
+  { id: 108, name: '终局特异点 冠位时间神殿 所罗门' },
+  { id: 201, name: '亚种特异点Ⅰ 恶性隔绝魔境 新宿' },
+  { id: 202, name: '亚种特异点Ⅱ 传承地底世界 雅戈泰' },
+  { id: 203, name: '亚种平行世界 尸山血河舞台 下总国' },
+  { id: 204, name: '亚种特异点Ⅳ 禁忌降临庭园 塞勒姆' },
+  { id: 300, name: '序／2018年 12月26日' },
+  { id: 301, name: 'Lostbelt No.1 永久冻土帝国 阿纳斯塔西娅' },
+  { id: 302, name: 'Lostbelt No.2 无间冰焰世纪 诸神黄昏' },
+  { id: 303, name: 'Lostbelt No.3 人智统合真国 SIN' },
+  { id: 304, name: 'Lostbelt No.4 创世灭亡轮回 由伽·刹多罗' },
+  { id: 305, name: 'Lostbelt No.5 神代巨神海洋 亚特兰蒂斯' },
+  { id: 306, name: 'Lostbelt No.5 星间都市山脉 奥林波斯' },
+  { id: 307, name: '地狱界曼荼罗 平安京' },
+  { id: 308, name: 'Lostbelt No.6 妖精圆桌领域 阿瓦隆·勒·菲' },
+  { id: 309, name: '非灵长生存圈 通古斯卡·圣域' },
+  { id: 310, name: '死想显现界域 Traum' },
+  { id: 311, name: 'Lostbelt No.7 黄金树海纪行 纳维·米克特兰' },
+  { id: 1003, name: '幕间物语' },
+  { id: 1004, name: '主线物语' }
+];
+
+var TYPES = { main: '主线', friendship: '羁绊剧情', event: '活动剧情', free: '自由关卡' };
+var TYPE_ORDER = ['main', 'friendship', 'event', 'free'];
+
+var DEFAULT_CFG = {
+  mcName: '藤丸立香',
+  gender: 'female',
+  bar: 'short',
+  transitions: true,
+  colors: true,
+  annotateBare: true,
+  ruby: true,
+  splitFolder: true
+};
+
+// ---------------------------------------------------------------- 状态
+var S = {
+  cfg: loadJSON(CFG_KEY, DEFAULT_CFG),
+  picked: loadJSON(PICK_KEY, {}),
+  warId: null,
+  quests: [],          // 当前章全部关卡
+  busy: false
+};
+
+function loadJSON(k, dflt) {
+  try {
+    var raw = localStorage.getItem(k);
+    if (!raw) return JSON.parse(JSON.stringify(dflt));
+    var v = JSON.parse(raw);
+    var out = JSON.parse(JSON.stringify(dflt));
+    Object.keys(out).forEach(function (k2) {
+      if (v[k2] !== undefined) out[k2] = v[k2];
+    });
+    return out;
+  } catch (e) {
+    return JSON.parse(JSON.stringify(dflt));
+  }
+}
+
+function saveCfg() {
+  try { localStorage.setItem(CFG_KEY, JSON.stringify(S.cfg)); } catch (e) {}
+}
+function savePicked() {
+  try { localStorage.setItem(PICK_KEY, JSON.stringify(S.picked)); } catch (e) {}
+}
+
+function pickedOf(warId) {
+  var arr = S.picked[warId];
+  if (!arr) {
+    S.picked[warId] = [];
+    arr = S.picked[warId];
+  }
+  return arr;
+}
+function isPicked(warId, qid) { return pickedOf(warId).indexOf(qid) >= 0; }
+function pick(warId, qid, on) {
+  var arr = pickedOf(warId);
+  var i = arr.indexOf(qid);
+  if (on && i < 0) arr.push(qid);
+  if (!on && i >= 0) arr.splice(i, 1);
+}
+
+// ---------------------------------------------------------------- 网络
+function fetchJSON(url) {
+  return fetch(url, { cache: 'force-cache' }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+}
+function fetchText(url) {
+  return fetch(url, { cache: 'force-cache' }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  });
+}
+
+function getWar(warId) {
+  var key = WAR_CACHE + warId;
+  try {
+    var cached = localStorage.getItem(key);
+    if (cached) return Promise.resolve(JSON.parse(cached));
+  } catch (e) {}
+  return fetchJSON(API + '/war/' + warId).then(function (d) {
+    try { localStorage.setItem(key, JSON.stringify(d)); } catch (e) {}
+    return d;
+  });
+}
+
+// 把一份 war 数据摊成关卡清单
+function questsFromWar(war) {
+  var rows = [];
+  (war.spots || []).forEach(function (spot) {
+    (spot.quests || []).forEach(function (q) {
+      var scripts = [];
+      (q.phaseScripts || []).forEach(function (ph) {
+        (ph.scripts || []).forEach(function (s) {
+          if (s.scriptId && s.script) scripts.push({ id: s.scriptId, url: s.script });
+        });
+      });
+      rows.push({
+        questId: q.id,
+        name: (q.name || '').trim(),
+        chapter: q.chapterId || 0,
+        sub: q.chapterSubId || 0,
+        type: q.type || '',
+        scripts: scripts
+      });
+    });
+  });
+  rows.sort(function (a, b) {
+    var ai = TYPE_ORDER.indexOf(a.type), bi = TYPE_ORDER.indexOf(b.type);
+    if (ai < 0) ai = 99;
+    if (bi < 0) bi = 99;
+    return (ai - bi) || (a.chapter - b.chapter) || (a.sub - b.sub) || (a.questId - b.questId);
+  });
+  return rows;
+}
+
+function groupByType(quests) {
+  var buckets = {};
+  quests.forEach(function (q) {
+    (buckets[q.type] = buckets[q.type] || []).push(q);
+  });
+  var out = [];
+  TYPE_ORDER.concat(Object.keys(buckets).filter(function (k) {
+    return TYPE_ORDER.indexOf(k) < 0;
+  })).forEach(function (t) {
+    if (buckets[t] && buckets[t].length) out.push({ type: t, items: buckets[t] });
+  });
+  return out;
+}
+
+// 主线按节号合并
+function sectionsOf(quests) {
+  var groups = {};
+  quests.forEach(function (q) {
+    (groups[q.sub] = groups[q.sub] || []).push(q);
+  });
+  return Object.keys(groups).map(Number).sort(function (a, b) { return a - b; })
+    .map(function (sub) {
+      var items = groups[sub].slice().sort(function (a, b) { return a.questId - b.questId; });
+      var names = [];
+      items.forEach(function (it) {
+        if (it.name && names.indexOf(it.name) < 0) names.push(it.name);
+      });
+      return { sub: sub, name: names.join(' / ') || ('第 ' + sub + ' 节'), quests: items };
+    });
+}
+
+</script>
+<script>
+/* FGO 网页版 —— 界面渲染与交互 */
+
+'use strict';
+
+var $ = function (sel) { return document.querySelector(sel); };
+var el = function (tag, cls, txt) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (txt != null) e.textContent = txt;
+  return e;
+};
+
+// ---------------------------------------------------------------- 状态
+function setStatus(msg) {
+  var s = $('#status');
+  if (s) s.textContent = msg || '';
+}
+
+// ---------------------------------------------------------------- 章节
+function renderWars() {
+  var box = $('#warList');
+  box.innerHTML = '';
+  WARS.forEach(function (w) {
+    var row = el('div', 'row war-row' + (S.warId === w.id ? ' active' : ''));
+    row.appendChild(el('span', 'name', w.name));
+    row.addEventListener('click', function () { selectWar(w.id, w.name); });
+    box.appendChild(row);
+  });
+}
+
+function selectWar(warId, warName) {
+  if (S.warId === warId) { togglePanel('warPanel'); return; }
+  S.warId = warId;
+  S.warName = warName;
+  renderWars();
+  togglePanel('warPanel', false);
+  $('#curWar').textContent = warName;
+  setStatus('正在读取关卡…');
+  $('#contentPanel').classList.remove('hidden');
+
+  getWar(warId).then(function (war) {
+    S.quests = questsFromWar(war);
+    // 第一次打开这一章：默认只勾主线
+    if (!S.picked[warId]) {
+      S.picked[warId] = S.quests.filter(function (q) {
+        return q.type === 'main' && q.scripts.length;
+      }).map(function (q) { return q.questId; });
+      savePicked();
+    }
+    renderContent();
+    setStatus('已加载 ' + S.quests.length + ' 个关卡');
+  }).catch(function (e) {
+    setStatus('读取失败：' + e.message);
+  });
+}
+
+// ---------------------------------------------------------------- 内容
+function renderContent() {
+  var warId = S.warId;
+  var types = groupByType(S.quests);
+
+  // 类型开关
+  var tb = $('#typeBar');
+  tb.innerHTML = '';
+  types.forEach(function (g) {
+    var usable = g.items.filter(function (q) { return q.scripts.length; });
+    if (!usable.length) return;
+    var ids = usable.map(function (q) { return q.questId; });
+    var n = ids.filter(function (id) { return isPicked(warId, id); }).length;
+    var all = n === ids.length;
+    var some = n > 0 && !all;
+
+    var b = el('button', 'chip' + (all ? ' on' : (some ? ' part' : '')));
+    b.textContent = (all ? '☑ ' : (some ? '◩ ' : '☐ ')) + TYPES[g.type] + ' (' + ids.length + ')';
+    b.addEventListener('click', function () {
+      var target = !all;
+      ids.forEach(function (id) { pick(warId, id, target); });
+      savePicked();
+      renderContent();
+    });
+    tb.appendChild(b);
+  });
+
+  // 全选 / 全不选
+  var allBtn = el('button', 'chip small');
+  allBtn.textContent = '全选';
+  allBtn.addEventListener('click', function () {
+    var ids = S.quests.filter(function (q) { return q.scripts.length; })
+      .map(function (q) { return q.questId; });
+    S.picked[warId] = ids;
+    savePicked();
+    renderContent();
+  });
+  tb.appendChild(allBtn);
+
+  var noneBtn = el('button', 'chip small');
+  noneBtn.textContent = '全不选';
+  noneBtn.addEventListener('click', function () {
+    S.picked[warId] = [];
+    savePicked();
+    renderContent();
+  });
+  tb.appendChild(noneBtn);
+
+  // 条目列表：只列勾中类型里的
+  var list = $('#itemList');
+  list.innerHTML = '';
+  var shown = 0;
+
+  types.forEach(function (g) {
+    var usable = g.items.filter(function (q) { return q.scripts.length; });
+    if (!usable.length) return;
+    var anyPicked = usable.some(function (q) { return isPicked(warId, q.questId); });
+    if (!anyPicked) return;      // 这一类型一个都没勾，就不展开
+
+    list.appendChild(el('div', 'sub-title', TYPES[g.type]));
+
+    if (g.type === 'main') {
+      sectionsOf(usable).forEach(function (sec) {
+        var ids = sec.quests.map(function (q) { return q.questId; });
+        var on = ids.every(function (id) { return isPicked(warId, id); });
+        var row = el('label', 'row item-row');
+        var cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = on;
+        cb.addEventListener('change', function () {
+          ids.forEach(function (id) { pick(warId, id, cb.checked); });
+          savePicked();
+          renderContent();
+        });
+        row.appendChild(cb);
+        row.appendChild(el('span', 'name',
+          '第 ' + pad2(sec.sub) + ' 节  ' + sec.name));
+        list.appendChild(row);
+        shown += 1;
+      });
+    } else {
+      usable.forEach(function (q) {
+        var row = el('label', 'row item-row');
+        var cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = isPicked(warId, q.questId);
+        cb.addEventListener('change', function () {
+          pick(warId, q.questId, cb.checked);
+          savePicked();
+          renderContent();
+        });
+        row.appendChild(cb);
+        row.appendChild(el('span', 'name', q.name));
+        list.appendChild(row);
+        shown += 1;
+      });
+    }
+  });
+
+  if (!shown) {
+    list.appendChild(el('div', 'hint', '上面什么都没勾，勾一个类型试试'));
+  }
+}
+
+function pad2(n) {
+  n = Number(n) || 0;
+  return (n < 10 ? '0' : '') + n;
+}
+
+// ---------------------------------------------------------------- 面板折叠
+function togglePanel(id, force) {
+  var p = document.getElementById(id);
+  if (!p) return;
+  var hidden = p.classList.contains('hidden');
+  var show = (force === undefined) ? hidden : !!force;
+  p.classList.toggle('hidden', !show);
+  var head = document.querySelector('[data-toggle="' + id + '"]');
+  if (head) head.classList.toggle('open', show);
+}
+
+// ---------------------------------------------------------------- 生成
+function buildStyle() {
+  return new FgoParser.Style({
+    mcName: (S.cfg.mcName || '藤丸立香').trim(),
+    gender: S.cfg.gender,
+    bar: S.cfg.bar,
+    transitions: !!S.cfg.transitions,
+    colors: !!S.cfg.colors,
+    annotateBare: !!S.cfg.annotateBare,
+    ruby: !!S.cfg.ruby
+  });
+}
+
+// 把勾选的关卡排成导出清单
+function buildPlan(warId, quests, typeLabel) {
+  var plan = [];
+  var mains = quests.filter(function (q) { return q.type === 'main'; });
+  sectionsOf(mains).forEach(function (sec) {
+    plan.push({
+      section: sec.sub,
+      title: '【主线】第 ' + pad2(sec.sub) + ' 节 · ' + sec.name,
+      quests: sec.quests
+    });
+  });
+  var prefix = { friendship: '羁', event: '活', free: '自' };
+  ['friendship', 'event', 'free'].forEach(function (t) {
+    quests.filter(function (q) { return q.type === t; }).forEach(function (q, i) {
+      var tag = (prefix[t] || t) + pad2(i + 1);
+      plan.push({ section: tag, title: '【' + TYPES[t] + '】' + q.name, quests: [q] });
+    });
+  });
+  return plan;
+}
+
+function buildText(warId, warName, quests, onProgress) {
+  var st = buildStyle();
+  var bars = st.bars();
+  var counts = {};
+  quests.forEach(function (q) { counts[q.type] = (counts[q.type] || 0) + 1; });
+  var summary = Object.keys(counts).map(function (k) {
+    return (TYPES[k] || k) + ' ' + counts[k] + ' 项';
+  }).join(' · ') || '（空）';
+
+  var stamp = new Date().toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-');
+  var out = [bars.chapter, '  ' + warName, '  导出时间：' + stamp,
+             '  已选：' + summary, bars.chapter, ''];
+
+  var plan = buildPlan(warId, quests, warName);
+  var done = 0;
+
+  function step(idx) {
+    if (idx >= plan.length) {
+      return Promise.resolve(out.join('\n').replace(/\s+$/, '') + '\n');
+    }
+    var item = plan[idx];
+    done += 1;
+    if (onProgress) onProgress(done, plan.length, item.title);
+
+    out.push('');
+    out.push(bars.section);
+    out.push('  ' + item.title);
+    out.push(bars.section);
+    out.push('');
+
+    var pairNo = 1, choiceNo = 1;
+
+    function nextQuest(j) {
+      if (j >= item.quests.length) return step(idx + 1);
+      var q = item.quests[j];
+      // 一份关卡可能有多个剧本阶段，顺序拼接
+      var chain = Promise.resolve();
+      q.scripts.forEach(function (s) {
+        chain = chain.then(function () {
+          return fetchText(s.url).then(function (raw) {
+            var msgs = FgoParser.parseScript(raw, st);
+            var r = FgoParser.toTextCounted(msgs, st, item.section, pairNo, choiceNo);
+            pairNo = r.nextPair;
+            choiceNo = r.nextChoice;
+            var body = r.text.trim();
+            if (body) { out.push(body); out.push(''); }
+          });
+        });
+      });
+      return chain.then(function () { return nextQuest(j + 1); });
+    }
+
+    return nextQuest(0);
+  }
+
+  return step(0);
+}
+
+function pickedQuests(warId) {
+  return S.quests.filter(function (q) {
+    return isPicked(warId, q.questId) && q.scripts.length;
+  });
+}
+
+function download(name, text) {
+  var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 1500);
+}
+
+function safeName(s) {
+  return String(s).replace(/[\\/:*?"<>|]/g, '').trim() || '未命名章节';
+}
+
+function doGenerate() {
+  if (S.busy) return;
+  if (!S.warId) { setStatus('先选一个章节'); return; }
+  var quests = pickedQuests(S.warId);
+  if (!quests.length) { setStatus('还没勾任何内容'); return; }
+
+  S.busy = true;
+  $('#btnGen').disabled = true;
+  $('#btnPreview').disabled = true;
+  setStatus('开始生成…');
+
+  buildText(S.warId, S.warName, quests, function (d, t, title) {
+    setStatus('[' + d + '/' + t + '] ' + title);
+  }).then(function (text) {
+    download(safeName(S.warName) + '_全章.txt', text);
+    $('#preview').value = text;
+    $('#previewWrap').classList.remove('hidden');
+    setStatus('已生成 ' + text.split('\n').length + ' 行，开始下载');
+  }).catch(function (e) {
+    setStatus('生成失败：' + e.message);
+  }).then(function () {
+    S.busy = false;
+    $('#btnGen').disabled = false;
+    $('#btnPreview').disabled = false;
+  });
+}
+
+function doPreview() {
+  if (S.busy) return;
+  if (!S.warId) { setStatus('先选一个章节'); return; }
+  var quests = pickedQuests(S.warId);
+  if (!quests.length) { setStatus('还没勾任何内容'); return; }
+
+  S.busy = true;
+  $('#btnGen').disabled = true;
+  $('#btnPreview').disabled = true;
+  setStatus('正在生成，请稍候…');
+
+  buildText(S.warId, S.warName, quests, function (d, t, title) {
+    setStatus('[' + d + '/' + t + '] ' + title);
+  }).then(function (text) {
+    $('#preview').value = text;
+    $('#previewWrap').classList.remove('hidden');
+    setStatus('预览完成，' + text.split('\n').length + ' 行');
+  }).catch(function (e) {
+    setStatus('预览失败：' + e.message);
+  }).then(function () {
+    S.busy = false;
+    $('#btnGen').disabled = false;
+    $('#btnPreview').disabled = false;
+  });
+}
+
+function copyText() {
+  var ta = $('#preview');
+  if (!ta.value) return;
+  ta.select();
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ta.value).then(function () {
+        setStatus('已复制到剪贴板');
+      });
+    } else {
+      document.execCommand('copy');
+      setStatus('已复制');
+    }
+  } catch (e) {
+    setStatus('复制失败，请手动长按选择');
+  }
+}
+
+// ---------------------------------------------------------------- 设置
+function renderSettings() {
+  var box = $('#settingsBody');
+  box.innerHTML = '';
+
+  // 主角名
+  var r1 = el('label', 'set-row');
+  r1.appendChild(el('span', 'set-label', '主角名 [%1]'));
+  var inp = el('input', 'set-input');
+  inp.type = 'text';
+  inp.value = S.cfg.mcName;
+  inp.addEventListener('input', function () {
+    S.cfg.mcName = inp.value; saveCfg();
+  });
+  r1.appendChild(inp);
+  box.appendChild(r1);
+
+  // 性别
+  var r2 = el('div', 'set-row');
+  r2.appendChild(el('span', 'set-label', '主角性别'));
+  var gwrap = el('div', 'set-opts');
+  [['male', '男'], ['female', '女']].forEach(function (pair) {
+    var b = el('button', 'seg' + (S.cfg.gender === pair[0] ? ' on' : ''), pair[1]);
+    b.addEventListener('click', function () {
+      S.cfg.gender = pair[0]; saveCfg(); renderSettings();
+    });
+    gwrap.appendChild(b);
+  });
+  r2.appendChild(gwrap);
+  box.appendChild(r2);
+
+  // 横线
+  var r3 = el('div', 'set-row');
+  r3.appendChild(el('span', 'set-label', '分隔横线'));
+  var bwrap = el('div', 'set-opts');
+  [['short', '短'], ['long', '长']].forEach(function (pair) {
+    var b = el('button', 'seg' + (S.cfg.bar === pair[0] ? ' on' : ''), pair[1]);
+    b.addEventListener('click', function () {
+      S.cfg.bar = pair[0]; saveCfg(); renderSettings();
+    });
+    bwrap.appendChild(b);
+  });
+  r3.appendChild(bwrap);
+  box.appendChild(r3);
+
+  // 开关
+  [['transitions', '转场锚点', '场景切换时插一行'],
+   ['colors', '颜色强调', '彩色文字框成『蓝：…』'],
+   ['annotateBare', '纯标点说明', '只剩省略号时注明原文如此'],
+   ['ruby', '小字注音', '导出成 正文〈小字〉'],
+   ['splitFolder', '按章分文件夹', '每章一个文件夹（手机端由浏览器管理）']
+  ].forEach(function (item) {
+    var row = el('label', 'set-row switch-row');
+    var cb = el('input');
+    cb.type = 'checkbox';
+    cb.checked = !!S.cfg[item[0]];
+    cb.addEventListener('change', function () {
+      S.cfg[item[0]] = cb.checked; saveCfg();
+    });
+    row.appendChild(cb);
+    var box2 = el('div', 'set-text');
+    box2.appendChild(el('div', 'set-label', item[1]));
+    box2.appendChild(el('div', 'set-hint', item[2]));
+    row.appendChild(box2);
+    box.appendChild(row);
+  });
+
+  var reset = el('button', 'btn ghost wide', '全部恢复默认');
+  reset.addEventListener('click', function () {
+    S.cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
+    saveCfg();
+    renderSettings();
+    setStatus('设置已恢复默认');
+  });
+  box.appendChild(reset);
+}
+
+// ---------------------------------------------------------------- 启动
+function boot() {
+  renderWars();
+  renderSettings();
+  setStatus('点上面选一个章节');
+
+  document.querySelectorAll('[data-toggle]').forEach(function (h) {
+    h.addEventListener('click', function () {
+      togglePanel(h.getAttribute('data-toggle'));
+    });
+  });
+
+  $('#btnGen').addEventListener('click', doGenerate);
+  $('#btnPreview').addEventListener('click', doPreview);
+  $('#btnCopy').addEventListener('click', copyText);
+  $('#btnClosePreview').addEventListener('click', function () {
+    $('#previewWrap').classList.add('hidden');
+  });
+
+  // 打开时先展开章节面板
+  togglePanel('warPanel', true);
+  togglePanel('settingsPanel', false);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
+
+</script>
+</body>
+</html>
