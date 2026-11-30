@@ -283,6 +283,35 @@ body { padding-bottom: 84px; }
   #status { max-width: 760px; margin: 0 auto; }
 }
 
+/* ---------------- 输出方式切换 ---------------- */
+.mode-bar {
+  display: flex;
+  gap: 8px;
+  margin: 10px 12px 0;
+}
+.mode-btn {
+  flex: 1;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  border-radius: 10px;
+  padding: 11px 8px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.mode-btn.on {
+  background: rgba(56, 189, 248, .18);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.mode-hint {
+  margin: 6px 14px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 </style>
 </head>
 <body>
@@ -325,6 +354,10 @@ body { padding-bottom: 84px; }
     <div id="settingsBody"></div>
   </div>
 </section>
+
+<!-- 输出方式 -->
+<div class="mode-bar" id="modeBar"></div>
+<div class="mode-hint" id="modeHint"></div>
 
 <!-- 状态 -->
 <div id="status">准备中…</div>
@@ -708,6 +741,126 @@ body { padding-bottom: 84px; }
 
 </script>
 <script>
+/* 极简 ZIP 打包（只做 store 不压缩，够用且不依赖任何库）。
+   浏览器一次只能下载一个文件，所以要「按节分开」时，把多份文本打成 zip。 */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FgoZip = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // CRC32 查表
+  var TABLE = (function () {
+    var t = new Uint32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) {
+      c = TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function utf8(str) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str);
+    // 老浏览器兜底
+    var esc = unescape(encodeURIComponent(str));
+    var out = new Uint8Array(esc.length);
+    for (var i = 0; i < esc.length; i++) out[i] = esc.charCodeAt(i);
+    return out;
+  }
+
+  function dosTime(d) {
+    var time = ((d.getHours() & 0x1F) << 11) |
+               ((d.getMinutes() & 0x3F) << 5) |
+               ((Math.floor(d.getSeconds() / 2)) & 0x1F);
+    var date = (((d.getFullYear() - 1980) & 0x7F) << 9) |
+               (((d.getMonth() + 1) & 0x0F) << 5) |
+               (d.getDate() & 0x1F);
+    return { time: time, date: date };
+  }
+
+  function u16(n) { return [n & 0xFF, (n >>> 8) & 0xFF]; }
+  function u32(n) { return [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]; }
+
+  /* files: [{ name: 'a.txt', text: '内容' }, ...]  ->  Uint8Array(zip) */
+  function build(files) {
+    var now = new Date();
+    var dt = dosTime(now);
+    var parts = [];
+    var central = [];
+    var offset = 0;
+
+    files.forEach(function (f) {
+      var nameBytes = utf8(f.name);
+      var dataBytes = utf8(f.text);
+      var crc = crc32(dataBytes);
+      var size = dataBytes.length;
+
+      // 本地文件头
+      var local = [].concat(
+        u32(0x04034b50), u16(20), u16(0x0800), u16(0),
+        u16(dt.time), u16(dt.date),
+        u32(crc), u32(size), u32(size),
+        u16(nameBytes.length), u16(0)
+      );
+      parts.push(new Uint8Array(local));
+      parts.push(nameBytes);
+      parts.push(dataBytes);
+
+      // 中央目录项
+      central.push({
+        head: [].concat(
+          u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0),
+          u16(dt.time), u16(dt.date),
+          u32(crc), u32(size), u32(size),
+          u16(nameBytes.length), u16(0), u16(0),
+          u16(0), u16(0), u32(0), u32(offset)
+        ),
+        name: nameBytes
+      });
+
+      offset += local.length + nameBytes.length + size;
+    });
+
+    var centralStart = offset;
+    central.forEach(function (c) {
+      parts.push(new Uint8Array(c.head));
+      parts.push(c.name);
+      offset += c.head.length + c.name.length;
+    });
+    var centralSize = offset - centralStart;
+
+    // 结束记录
+    parts.push(new Uint8Array([].concat(
+      u32(0x06054b50), u16(0), u16(0),
+      u16(central.length), u16(central.length),
+      u32(centralSize), u32(centralStart), u16(0)
+    )));
+
+    // 拼成一个连续缓冲
+    var total = 0;
+    parts.forEach(function (p) { total += p.length; });
+    var out = new Uint8Array(total);
+    var at = 0;
+    parts.forEach(function (p) { out.set(p, at); at += p.length; });
+    return out;
+  }
+
+  return { build: build, crc32: crc32 };
+});
+
+</script>
+<script>
 /* FGO 剧情文本导出 —— 网页版（手机优先） */
 'use strict';
 
@@ -758,7 +911,7 @@ var DEFAULT_CFG = {
   colors: true,
   annotateBare: true,
   ruby: true,
-  splitFolder: true
+  outputMode: 'merged'      // merged = 合并成一个 / split = 按节分开打 zip
 };
 
 // ---------------------------------------------------------------- 状态
@@ -909,15 +1062,24 @@ var el = function (tag, cls, txt) {
   return e;
 };
 
-// ---------------------------------------------------------------- 状态
 function setStatus(msg) {
   var s = $('#status');
   if (s) s.textContent = msg || '';
 }
 
+function pad2(n) {
+  n = Number(n) || 0;
+  return (n < 10 ? '0' : '') + n;
+}
+
+function safeName(s) {
+  return String(s).replace(/[\\/:*?"<>|\n\r]/g, '').trim() || '未命名';
+}
+
 // ---------------------------------------------------------------- 章节
 function renderWars() {
   var box = $('#warList');
+  if (!box) return;
   box.innerHTML = '';
   WARS.forEach(function (w) {
     var row = el('div', 'row war-row' + (S.warId === w.id ? ' active' : ''));
@@ -934,12 +1096,11 @@ function selectWar(warId, warName) {
   renderWars();
   togglePanel('warPanel', false);
   $('#curWar').textContent = warName;
-  setStatus('正在读取关卡…');
   $('#contentPanel').classList.remove('hidden');
+  setStatus('正在读取关卡…');
 
   getWar(warId).then(function (war) {
     S.quests = questsFromWar(war);
-    // 第一次打开这一章：默认只勾主线
     if (!S.picked[warId]) {
       S.picked[warId] = S.quests.filter(function (q) {
         return q.type === 'main' && q.scripts.length;
@@ -958,7 +1119,6 @@ function renderContent() {
   var warId = S.warId;
   var types = groupByType(S.quests);
 
-  // 类型开关
   var tb = $('#typeBar');
   tb.innerHTML = '';
   types.forEach(function (g) {
@@ -970,6 +1130,7 @@ function renderContent() {
     var some = n > 0 && !all;
 
     var b = el('button', 'chip' + (all ? ' on' : (some ? ' part' : '')));
+    b.type = 'button';
     b.textContent = (all ? '☑ ' : (some ? '◩ ' : '☐ ')) + TYPES[g.type] + ' (' + ids.length + ')';
     b.addEventListener('click', function () {
       var target = !all;
@@ -980,20 +1141,18 @@ function renderContent() {
     tb.appendChild(b);
   });
 
-  // 全选 / 全不选
-  var allBtn = el('button', 'chip small');
-  allBtn.textContent = '全选';
+  var allBtn = el('button', 'chip small', '全选');
+  allBtn.type = 'button';
   allBtn.addEventListener('click', function () {
-    var ids = S.quests.filter(function (q) { return q.scripts.length; })
+    S.picked[warId] = S.quests.filter(function (q) { return q.scripts.length; })
       .map(function (q) { return q.questId; });
-    S.picked[warId] = ids;
     savePicked();
     renderContent();
   });
   tb.appendChild(allBtn);
 
-  var noneBtn = el('button', 'chip small');
-  noneBtn.textContent = '全不选';
+  var noneBtn = el('button', 'chip small', '全不选');
+  noneBtn.type = 'button';
   noneBtn.addEventListener('click', function () {
     S.picked[warId] = [];
     savePicked();
@@ -1001,7 +1160,6 @@ function renderContent() {
   });
   tb.appendChild(noneBtn);
 
-  // 条目列表：只列勾中类型里的
   var list = $('#itemList');
   list.innerHTML = '';
   var shown = 0;
@@ -1010,7 +1168,7 @@ function renderContent() {
     var usable = g.items.filter(function (q) { return q.scripts.length; });
     if (!usable.length) return;
     var anyPicked = usable.some(function (q) { return isPicked(warId, q.questId); });
-    if (!anyPicked) return;      // 这一类型一个都没勾，就不展开
+    if (!anyPicked) return;
 
     list.appendChild(el('div', 'sub-title', TYPES[g.type]));
 
@@ -1028,8 +1186,7 @@ function renderContent() {
           renderContent();
         });
         row.appendChild(cb);
-        row.appendChild(el('span', 'name',
-          '第 ' + pad2(sec.sub) + ' 节  ' + sec.name));
+        row.appendChild(el('span', 'name', '第 ' + pad2(sec.sub) + ' 节  ' + sec.name));
         list.appendChild(row);
         shown += 1;
       });
@@ -1052,17 +1209,19 @@ function renderContent() {
     }
   });
 
-  if (!shown) {
-    list.appendChild(el('div', 'hint', '上面什么都没勾，勾一个类型试试'));
-  }
+  if (!shown) list.appendChild(el('div', 'hint', '上面什么都没勾，勾一个类型试试'));
+  updateModeHint();
 }
 
-function pad2(n) {
-  n = Number(n) || 0;
-  return (n < 10 ? '0' : '') + n;
+function updateModeHint() {
+  var lab = $('#modeHint');
+  if (!lab) return;
+  lab.textContent = S.cfg.outputMode === 'split'
+    ? '按节分开 → 下载一个 zip'
+    : '全部合并在一个 txt 里';
 }
 
-// ---------------------------------------------------------------- 面板折叠
+// ---------------------------------------------------------------- 折叠
 function togglePanel(id, force) {
   var p = document.getElementById(id);
   if (!p) return;
@@ -1086,14 +1245,14 @@ function buildStyle() {
   });
 }
 
-// 把勾选的关卡排成导出清单
-function buildPlan(warId, quests, typeLabel) {
+function buildPlan(warId, quests) {
   var plan = [];
   var mains = quests.filter(function (q) { return q.type === 'main'; });
   sectionsOf(mains).forEach(function (sec) {
     plan.push({
       section: sec.sub,
-      title: '【主线】第 ' + pad2(sec.sub) + ' 节 · ' + sec.name,
+      title: '第 ' + pad2(sec.sub) + ' 节 · ' + sec.name,
+      label: '【主线】',
       quests: sec.quests
     });
   });
@@ -1101,49 +1260,34 @@ function buildPlan(warId, quests, typeLabel) {
   ['friendship', 'event', 'free'].forEach(function (t) {
     quests.filter(function (q) { return q.type === t; }).forEach(function (q, i) {
       var tag = (prefix[t] || t) + pad2(i + 1);
-      plan.push({ section: tag, title: '【' + TYPES[t] + '】' + q.name, quests: [q] });
+      plan.push({
+        section: tag,
+        title: q.name,
+        label: '【' + TYPES[t] + '】',
+        quests: [q]
+      });
     });
   });
   return plan;
 }
 
-function buildText(warId, warName, quests, onProgress) {
+/* 抓取并解析全部小节，返回 [{title, body}] */
+function collect(warId, warName, quests, onProgress) {
   var st = buildStyle();
-  var bars = st.bars();
-  var counts = {};
-  quests.forEach(function (q) { counts[q.type] = (counts[q.type] || 0) + 1; });
-  var summary = Object.keys(counts).map(function (k) {
-    return (TYPES[k] || k) + ' ' + counts[k] + ' 项';
-  }).join(' · ') || '（空）';
+  var plan = buildPlan(warId, quests);
+  var results = [];
+  var i = 0;
 
-  var stamp = new Date().toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-');
-  var out = [bars.chapter, '  ' + warName, '  导出时间：' + stamp,
-             '  已选：' + summary, bars.chapter, ''];
-
-  var plan = buildPlan(warId, quests, warName);
-  var done = 0;
-
-  function step(idx) {
-    if (idx >= plan.length) {
-      return Promise.resolve(out.join('\n').replace(/\s+$/, '') + '\n');
-    }
-    var item = plan[idx];
-    done += 1;
-    if (onProgress) onProgress(done, plan.length, item.title);
-
-    out.push('');
-    out.push(bars.section);
-    out.push('  ' + item.title);
-    out.push(bars.section);
-    out.push('');
+  function step() {
+    if (i >= plan.length) return Promise.resolve(results);
+    var item = plan[i];
+    if (onProgress) onProgress(i + 1, plan.length, item.label + item.title);
 
     var pairNo = 1, choiceNo = 1;
+    var bodies = [];
+    var chain = Promise.resolve();
 
-    function nextQuest(j) {
-      if (j >= item.quests.length) return step(idx + 1);
-      var q = item.quests[j];
-      // 一份关卡可能有多个剧本阶段，顺序拼接
-      var chain = Promise.resolve();
+    item.quests.forEach(function (q) {
       q.scripts.forEach(function (s) {
         chain = chain.then(function () {
           return fetchText(s.url).then(function (raw) {
@@ -1151,28 +1295,61 @@ function buildText(warId, warName, quests, onProgress) {
             var r = FgoParser.toTextCounted(msgs, st, item.section, pairNo, choiceNo);
             pairNo = r.nextPair;
             choiceNo = r.nextChoice;
-            var body = r.text.trim();
-            if (body) { out.push(body); out.push(''); }
+            var b = r.text.trim();
+            if (b) bodies.push(b);
           });
         });
       });
-      return chain.then(function () { return nextQuest(j + 1); });
-    }
+    });
 
-    return nextQuest(0);
+    return chain.then(function () {
+      results.push({
+        title: item.label + item.title,
+        fileBase: pad2(item.section) + '_' + item.title,
+        body: bodies.join('\n\n')
+      });
+      i += 1;
+      return step();
+    });
   }
-
-  return step(0);
+  return step();
 }
 
-function pickedQuests(warId) {
-  return S.quests.filter(function (q) {
-    return isPicked(warId, q.questId) && q.scripts.length;
+function headerBlock(warName, quests) {
+  var st = buildStyle();
+  var bars = st.bars();
+  var counts = {};
+  quests.forEach(function (q) { counts[q.type] = (counts[q.type] || 0) + 1; });
+  var summary = Object.keys(counts).map(function (k) {
+    return (TYPES[k] || k) + ' ' + counts[k] + ' 项';
+  }).join(' · ') || '（空）';
+  var d = new Date();
+  var stamp = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+              ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  return {
+    bars: bars,
+    lines: [bars.chapter, '  ' + warName, '  导出时间：' + stamp,
+            '  已选：' + summary, bars.chapter]
+  };
+}
+
+/* 合并模式：所有小节拼成一个文本 */
+function composeMerged(warName, quests, results) {
+  var h = headerBlock(warName, quests);
+  var out = h.lines.slice();
+  results.forEach(function (r) {
+    out.push('');
+    out.push(h.bars.section);
+    out.push('  ' + r.title);
+    out.push(h.bars.section);
+    out.push('');
+    if (r.body) out.push(r.body);
   });
+  return out.join('\n').replace(/[ \t]+$/gm, '').replace(/\s+$/, '') + '\n';
 }
 
-function download(name, text) {
-  var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+// ---------------------------------------------------------------- 下载
+function downloadBlob(name, blob) {
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url;
@@ -1182,69 +1359,79 @@ function download(name, text) {
   setTimeout(function () {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }, 1500);
+  }, 2000);
 }
 
-function safeName(s) {
-  return String(s).replace(/[\\/:*?"<>|]/g, '').trim() || '未命名章节';
+function downloadText(name, text) {
+  downloadBlob(name, new Blob([text], { type: 'text/plain;charset=utf-8' }));
 }
 
-function doGenerate() {
-  if (S.busy) return;
-  if (!S.warId) { setStatus('先选一个章节'); return; }
-  var quests = pickedQuests(S.warId);
-  if (!quests.length) { setStatus('还没勾任何内容'); return; }
+function downloadZip(name, files) {
+  var bytes = FgoZip.build(files);
+  downloadBlob(name, new Blob([bytes], { type: 'application/zip' }));
+}
 
-  S.busy = true;
-  $('#btnGen').disabled = true;
-  $('#btnPreview').disabled = true;
-  setStatus('开始生成…');
-
-  buildText(S.warId, S.warName, quests, function (d, t, title) {
-    setStatus('[' + d + '/' + t + '] ' + title);
-  }).then(function (text) {
-    download(safeName(S.warName) + '_全章.txt', text);
-    $('#preview').value = text;
-    $('#previewWrap').classList.remove('hidden');
-    setStatus('已生成 ' + text.split('\n').length + ' 行，开始下载');
-  }).catch(function (e) {
-    setStatus('生成失败：' + e.message);
-  }).then(function () {
-    S.busy = false;
-    $('#btnGen').disabled = false;
-    $('#btnPreview').disabled = false;
+// ---------------------------------------------------------------- 动作
+function pickedQuests(warId) {
+  return S.quests.filter(function (q) {
+    return isPicked(warId, q.questId) && q.scripts.length;
   });
 }
 
-function doPreview() {
+function setBusy(on) {
+  S.busy = on;
+  ['#btnGen', '#btnPreview'].forEach(function (sel) {
+    var b = $(sel);
+    if (b) b.disabled = on;
+  });
+}
+
+function run(mode) {
   if (S.busy) return;
   if (!S.warId) { setStatus('先选一个章节'); return; }
   var quests = pickedQuests(S.warId);
   if (!quests.length) { setStatus('还没勾任何内容'); return; }
 
-  S.busy = true;
-  $('#btnGen').disabled = true;
-  $('#btnPreview').disabled = true;
-  setStatus('正在生成，请稍候…');
+  setBusy(true);
+  setStatus(mode === 'preview' ? '正在生成预览…' : '开始生成…');
 
-  buildText(S.warId, S.warName, quests, function (d, t, title) {
+  collect(S.warId, S.warName, quests, function (d, t, title) {
     setStatus('[' + d + '/' + t + '] ' + title);
-  }).then(function (text) {
-    $('#preview').value = text;
-    $('#previewWrap').classList.remove('hidden');
-    setStatus('预览完成，' + text.split('\n').length + ' 行');
+  }).then(function (results) {
+    if (mode === 'preview') {
+      var text = composeMerged(S.warName, quests, results);
+      $('#preview').value = text;
+      $('#previewWrap').classList.remove('hidden');
+      setStatus('预览完成，' + text.split('\n').length + ' 行');
+      return;
+    }
+
+    var safe = safeName(S.warName);
+    if (S.cfg.outputMode === 'split') {
+      var files = results
+        .filter(function (r) { return r.body; })
+        .map(function (r) {
+          return { name: safeName(r.fileBase) + '.txt', text: r.body + '\n' };
+        });
+      if (!files.length) { setStatus('没有可导出的内容'); return; }
+      downloadZip(safe + '_分节.zip', files);
+      setStatus('已生成 zip，共 ' + files.length + ' 个文件');
+    } else {
+      var merged = composeMerged(S.warName, quests, results);
+      downloadText(safe + '_全章.txt', merged);
+      $('#preview').value = merged;
+      setStatus('已生成 ' + merged.split('\n').length + ' 行并开始下载');
+    }
   }).catch(function (e) {
-    setStatus('预览失败：' + e.message);
+    setStatus('生成失败：' + e.message);
   }).then(function () {
-    S.busy = false;
-    $('#btnGen').disabled = false;
-    $('#btnPreview').disabled = false;
+    setBusy(false);
   });
 }
 
 function copyText() {
   var ta = $('#preview');
-  if (!ta.value) return;
+  if (!ta || !ta.value) return;
   ta.select();
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1263,54 +1450,27 @@ function copyText() {
 // ---------------------------------------------------------------- 设置
 function renderSettings() {
   var box = $('#settingsBody');
+  if (!box) return;
   box.innerHTML = '';
 
-  // 主角名
   var r1 = el('label', 'set-row');
   r1.appendChild(el('span', 'set-label', '主角名 [%1]'));
   var inp = el('input', 'set-input');
   inp.type = 'text';
   inp.value = S.cfg.mcName;
-  inp.addEventListener('input', function () {
-    S.cfg.mcName = inp.value; saveCfg();
-  });
+  inp.addEventListener('input', function () { S.cfg.mcName = inp.value; saveCfg(); });
   r1.appendChild(inp);
   box.appendChild(r1);
 
-  // 性别
-  var r2 = el('div', 'set-row');
-  r2.appendChild(el('span', 'set-label', '主角性别'));
-  var gwrap = el('div', 'set-opts');
-  [['male', '男'], ['female', '女']].forEach(function (pair) {
-    var b = el('button', 'seg' + (S.cfg.gender === pair[0] ? ' on' : ''), pair[1]);
-    b.addEventListener('click', function () {
-      S.cfg.gender = pair[0]; saveCfg(); renderSettings();
-    });
-    gwrap.appendChild(b);
-  });
-  r2.appendChild(gwrap);
-  box.appendChild(r2);
+  box.appendChild(segRow('主角性别', [['male', '男'], ['female', '女']],
+    S.cfg.gender, function (v) { S.cfg.gender = v; }));
+  box.appendChild(segRow('分隔横线', [['short', '短'], ['long', '长']],
+    S.cfg.bar, function (v) { S.cfg.bar = v; }));
 
-  // 横线
-  var r3 = el('div', 'set-row');
-  r3.appendChild(el('span', 'set-label', '分隔横线'));
-  var bwrap = el('div', 'set-opts');
-  [['short', '短'], ['long', '长']].forEach(function (pair) {
-    var b = el('button', 'seg' + (S.cfg.bar === pair[0] ? ' on' : ''), pair[1]);
-    b.addEventListener('click', function () {
-      S.cfg.bar = pair[0]; saveCfg(); renderSettings();
-    });
-    bwrap.appendChild(b);
-  });
-  r3.appendChild(bwrap);
-  box.appendChild(r3);
-
-  // 开关
   [['transitions', '转场锚点', '场景切换时插一行'],
    ['colors', '颜色强调', '彩色文字框成『蓝：…』'],
    ['annotateBare', '纯标点说明', '只剩省略号时注明原文如此'],
-   ['ruby', '小字注音', '导出成 正文〈小字〉'],
-   ['splitFolder', '按章分文件夹', '每章一个文件夹（手机端由浏览器管理）']
+   ['ruby', '小字注音', '导出成 正文〈小字〉']
   ].forEach(function (item) {
     var row = el('label', 'set-row switch-row');
     var cb = el('input');
@@ -1320,27 +1480,67 @@ function renderSettings() {
       S.cfg[item[0]] = cb.checked; saveCfg();
     });
     row.appendChild(cb);
-    var box2 = el('div', 'set-text');
-    box2.appendChild(el('div', 'set-label', item[1]));
-    box2.appendChild(el('div', 'set-hint', item[2]));
-    row.appendChild(box2);
+    var t = el('div', 'set-text');
+    t.appendChild(el('div', 'set-label', item[1]));
+    t.appendChild(el('div', 'set-hint', item[2]));
+    row.appendChild(t);
     box.appendChild(row);
   });
 
   var reset = el('button', 'btn ghost wide', '全部恢复默认');
+  reset.type = 'button';
   reset.addEventListener('click', function () {
     S.cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
     saveCfg();
     renderSettings();
+    renderModeBar();
     setStatus('设置已恢复默认');
   });
   box.appendChild(reset);
+}
+
+function segRow(label, options, current, onPick) {
+  var row = el('div', 'set-row');
+  row.appendChild(el('span', 'set-label', label));
+  var wrap = el('div', 'set-opts');
+  options.forEach(function (pair) {
+    var b = el('button', 'seg' + (current === pair[0] ? ' on' : ''), pair[1]);
+    b.type = 'button';
+    b.addEventListener('click', function () {
+      onPick(pair[0]);
+      saveCfg();
+      renderSettings();
+      renderModeBar();
+    });
+    wrap.appendChild(b);
+  });
+  row.appendChild(wrap);
+  return row;
+}
+
+// 底部那行「合并 / 按节」切换
+function renderModeBar() {
+  var bar = $('#modeBar');
+  if (!bar) return;
+  bar.innerHTML = '';
+  [['merged', '合并成一个 txt'], ['split', '按节分开（zip）']].forEach(function (pair) {
+    var b = el('button', 'mode-btn' + (S.cfg.outputMode === pair[0] ? ' on' : ''), pair[1]);
+    b.type = 'button';
+    b.addEventListener('click', function () {
+      S.cfg.outputMode = pair[0];
+      saveCfg();
+      renderModeBar();
+    });
+    bar.appendChild(b);
+  });
+  updateModeHint();
 }
 
 // ---------------------------------------------------------------- 启动
 function boot() {
   renderWars();
   renderSettings();
+  renderModeBar();
   setStatus('点上面选一个章节');
 
   document.querySelectorAll('[data-toggle]').forEach(function (h) {
@@ -1349,14 +1549,13 @@ function boot() {
     });
   });
 
-  $('#btnGen').addEventListener('click', doGenerate);
-  $('#btnPreview').addEventListener('click', doPreview);
+  $('#btnGen').addEventListener('click', function () { run('download'); });
+  $('#btnPreview').addEventListener('click', function () { run('preview'); });
   $('#btnCopy').addEventListener('click', copyText);
   $('#btnClosePreview').addEventListener('click', function () {
     $('#previewWrap').classList.add('hidden');
   });
 
-  // 打开时先展开章节面板
   togglePanel('warPanel', true);
   togglePanel('settingsPanel', false);
 }
