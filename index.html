@@ -394,26 +394,52 @@ body { padding-bottom: 84px; }
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // ---------------------------------------------------------------- 标签
-  var RUBY = /\[#([^\]:]+):([^\]]+)\]/g;      // [#正文:注音]
-  var BARE = /\[#([^\]]+)\]/g;                 // [#正文]
-  var GENDER = /\[&([^:\]]+):([^\]]+)\]/g;     // [&男:女]
-  var COLOR = /\[([0-9a-fA-F]{6})\]/g;         // [51d4ff]
-  var COLOR_END = /\[-\]/g;                    // [-]
+  // ---------------------------------------------------------------- 字号
+  // 三种写法都要认：[f large] / [font large] / [fontSize large]
+  var FONT = /\[(?:f|font|fontSize)\s+([^\]]+)\]/g;
+  var FONT_MARK = {
+    'large': '〔大〕',
+    'x-large': '〔特大〕',
+    'small': '〔小〕',
+    'x-small': '〔特小〕',
+    'medium': '〔中〕',
+    '-': ''
+  };
+
+  var ALIGN = /\[align\s*([^\]]*)\]/g;
+  var ALIGN_MARK = {
+    'center': '〔居中〕',
+    'right': '〔右对齐〕',
+    '': ''
+  };
+
+  // ---------------------------------------------------------------- 其他
+  var RUBY = /\[#([^\]:]+):([^\]]+)\]/g;
+  var BARE = /\[#([^\]]+)\]/g;
+  var GENDER = /\[&([^:\]]+):([^\]]+)\]/g;
+  var COLOR = /\[([0-9a-fA-F]{6})\]/g;
+  var COLOR_END = /\[-\]/g;
   var BREAK = /\[r\]/g;
   var LINE = /\[line\s*(\d*)\]/g;
   var COMMAND = /\[[^\]]*\]/g;
   var CHARA_SET = /^\[charaSet\s+(\w+)\s+(\d+)\s+\d+\s+(.*?)\]/;
   var SCENE = /^\[scene\s+(\d+)\]/;
+  var LABEL = /^\[label\s+(\S+)\]/;
+  var BRANCH = /^\[branch\s+(\S+)/;
   var SPEAKER = /^＠(.+)$/;
   var CHOICE = /^？(\d+)?[：:](.*)$/;
   var CHOICE_END = /^？[！!]$/;
 
   var COLOR_NAMES = {
-    'ff0000': '红', '51d4ff': '蓝', 'ffffff': '白',
-    'ffff00': '黄', '00ff00': '绿', 'ff8000': '橙',
-    '8000ff': '紫', '00ffff': '青', 'ff00ff': '品红',
-    '000000': '黑', 'c0c0c0': '灰'
+    'ff0000': '红', 'd72727': '红', 'ff143c': '深红', 'e7292d': '红',
+    '51ffff': '青', '62cee4': '浅青', '2ab2bf': '深青', '08fa55': '绿',
+    '93ca76': '浅绿', '677b32': '橄榄绿', 'b86349': '橙', 'bb8f69': '浅棕',
+    'eed720': '黄', 'ffd14c': '浅黄', '51d4ff': '蓝', '9bb9ff': '淡蓝',
+    '6680ff': '蓝紫', 'a1b6df': '灰蓝', '8d90d7': '紫蓝', '8f8cd8': '紫蓝',
+    '8a7ab0': '紫', '907ca1': '灰紫', '8753d1': '深紫', 'b0209c': '洋红',
+    'd95d97': '粉红', 'ff69b4': '粉', 'dbadd6': '淡紫', 'c3b1c6': '灰粉',
+    'ebd8eb': '淡粉', 'b8b3d1': '灰紫', 'e8decd': '米白', 'e0dac5': '米黄',
+    'ffffff': '白', 'c0c0c0': '灰', '000000': '黑'
   };
 
   var BARE_NOTE = '（此处原文即为标点，不是截断，也不是识别错误）';
@@ -428,6 +454,9 @@ body { padding-bottom: 84px; }
     this.colors = opt.colors !== false;
     this.annotateBare = opt.annotateBare !== false;
     this.ruby = opt.ruby !== false;
+    this.fontMarks = opt.fontMarks !== false;
+    this.alignMarks = opt.alignMarks !== false;
+    this.structMarks = opt.structMarks !== false;
   }
 
   Style.prototype.bars = function () {
@@ -458,51 +487,78 @@ body { padding-bottom: 84px; }
     return COLOR_NAMES[k] || ('#' + String(code).toUpperCase());
   }
 
+  function fontMark(params, st) {
+    if (!st.fontMarks) return '';
+    var p = String(params).trim();
+    var words = p.split(/\s+/);
+    var mark = Object.prototype.hasOwnProperty.call(FONT_MARK, words[0])
+      ? FONT_MARK[words[0]] : '';
+    if (!mark && Object.prototype.hasOwnProperty.call(FONT_MARK, p)) {
+      mark = FONT_MARK[p];
+    }
+    if (words.length > 1 && words[1] === 'center' && st.alignMarks) {
+      mark += '〔居中〕';
+    }
+    return mark;
+  }
+
+  function alignMark(param, st) {
+    if (!st.alignMarks) return '';
+    var p = String(param).trim();
+    return Object.prototype.hasOwnProperty.call(ALIGN_MARK, p) ? ALIGN_MARK[p] : '';
+  }
+
   // ---------------------------------------------------------------- 清洗
   function cleanText(raw, style) {
     var st = asStyle(style);
     var s = String(raw == null ? '' : raw);
 
-    // 1) 玩家名
     s = s.split('[%1]').join(st.mcName);
 
-    // 2) 性别差分
     s = s.replace(GENDER, function (_m, a, b) {
       return (st.gender === 'male') ? a : b;
     });
 
-    // 3) 注音：有冒号的并进正文，没冒号的只脱括号
     if (st.ruby) {
       s = s.replace(RUBY, function (_m, body, ruby) { return body + '〈' + ruby + '〉'; });
-      s = s.replace(BARE, function (_m, body) { return body; });
     } else {
       s = s.replace(RUBY, function (_m, body) { return body; });
-      s = s.replace(BARE, function (_m, body) { return body; });
     }
+    s = s.replace(BARE, function (_m, body) { return body; });
 
-    // 4) 颜色：框起来注明颜色
     if (st.colors) {
       s = s.replace(COLOR, function (_m, code) { return '『' + colorName(code) + '：'; });
       s = s.replace(COLOR_END, '』');
     }
 
-    // 5) 换行
+    if (st.fontMarks) {
+      s = s.replace(FONT, function (_m, p) { return fontMark(p, st); });
+    }
+    if (st.alignMarks) {
+      s = s.replace(ALIGN, function (_m, p) { return alignMark(p, st); });
+    }
+
     s = s.replace(BREAK, '\n');
     s = s.replace(LINE, '\n');
-
-    // 6) 其余指令全删
     s = s.replace(COMMAND, '');
 
     s = s.split('\u3000').join(' ');
-    return s.split('\n').map(function (ln) { return ln.replace(/\s+$/, ''); })
-            .join('\n').trim();
+    return s.split('\n').map(function (ln) {
+      return ln.replace(/\s+$/, '');
+    }).join('\n').trim();
   }
 
   // ---------------------------------------------------------------- 结构
-  function Message(speaker, text) { this.kind = 'msg'; this.speaker = speaker || ''; this.text = text || ''; }
+  function Message(speaker, text) {
+    this.kind = 'msg'; this.speaker = speaker || ''; this.text = text || '';
+  }
   function Note(text) { this.kind = 'note'; this.text = text || ''; }
-  function Branch(text, body) { this.kind = 'branch'; this.text = text || ''; this.body = body || []; }
-  function ChoiceGroup(branches) { this.kind = 'group'; this.branches = branches || []; }
+  function Branch(text, body) {
+    this.kind = 'branch'; this.text = text || ''; this.body = body || [];
+  }
+  function ChoiceGroup(branches) {
+    this.kind = 'group'; this.branches = branches || [];
+  }
 
   function onlyPunct(text) {
     var s = String(text || '').trim();
@@ -510,20 +566,25 @@ body { padding-bottom: 84px; }
     return !/[0-9A-Za-z\u4e00-\u9fff]/.test(s);
   }
 
+  function plainStyle(st) {
+    return new Style({
+      mcName: st.mcName, gender: st.gender, bar: st.bar,
+      transitions: st.transitions, colors: false,
+      annotateBare: st.annotateBare, ruby: st.ruby,
+      fontMarks: false, alignMarks: false, structMarks: st.structMarks
+    });
+  }
+
   // ---------------------------------------------------------------- 解析
   function parseScript(raw, style) {
     var st = asStyle(style);
     var lines = String(raw == null ? '' : raw).split(/\r?\n/);
 
-    // 登记槽位真名
     var slots = {};
+    var noStyle = plainStyle(st);
     lines.forEach(function (ln) {
       var m = CHARA_SET.exec(ln.trim());
-      if (m) slots[m[1]] = cleanText(m[3], new Style({
-        mcName: st.mcName, gender: st.gender, bar: st.bar,
-        transitions: st.transitions, colors: false,
-        annotateBare: st.annotateBare, ruby: st.ruby
-      }));
+      if (m) slots[m[1]] = cleanText(m[3], noStyle);
     });
 
     var result = [];
@@ -532,12 +593,27 @@ body { padding-bottom: 84px; }
     var group = null;
     var branch = null;
     var lastScene = null;
+    var pendingLabel = null;
+    var pendingBranch = false;
 
     function target() { return branch ? branch.body : result; }
 
+    function flushStruct() {
+      if (pendingLabel) {
+        if (st.structMarks) target().push(new Note('［分支内容 ' + pendingLabel + '］'));
+        pendingLabel = null;
+      } else if (pendingBranch) {
+        if (st.structMarks) target().push(new Note('［分支点］'));
+        pendingBranch = false;
+      }
+    }
+
     function flush() {
       var text = cleanText(buffer.join('\n'), st);
-      if (text || speaker) target().push(new Message(speaker, text));
+      if (text || speaker) {
+        flushStruct();
+        target().push(new Message(speaker, text));
+      }
       speaker = '';
       buffer = [];
     }
@@ -545,9 +621,12 @@ body { padding-bottom: 84px; }
     function closeGroup() {
       flush();
       if (group) {
-        var keep = group.branches.filter(function (b) { return b.text || b.body.length; });
+        var keep = group.branches.filter(function (b) {
+          return b.text || b.body.length;
+        });
         if (keep.length) {
           group.branches = keep;
+          flushStruct();
           result.push(group);
         }
       }
@@ -560,7 +639,6 @@ body { padding-bottom: 84px; }
       if (!line) continue;
       if (line.charAt(0) === '＄') continue;
 
-      // 场景切换：只在编号变化时留一行
       var ms = SCENE.exec(line);
       if (ms) {
         var code = ms[1];
@@ -569,6 +647,19 @@ body { padding-bottom: 84px; }
           result.push(new Note('［场景切换］'));
         }
         lastScene = code;
+        continue;
+      }
+
+      var ml = LABEL.exec(line);
+      if (ml) {
+        if (speaker || buffer.length) flush();
+        pendingLabel = ml[1];
+        pendingBranch = false;
+        continue;
+      }
+
+      if (BRANCH.test(line)) {
+        if (!pendingLabel) pendingBranch = true;
         continue;
       }
 
@@ -586,20 +677,13 @@ body { padding-bottom: 84px; }
       var mk = SPEAKER.exec(line);
       if (mk) {
         flush();
-        var colorFree = new Style({
-          mcName: st.mcName, gender: st.gender, bar: st.bar,
-          transitions: st.transitions, colors: false,
-          annotateBare: st.annotateBare, ruby: st.ruby
-        });
-        var name = cleanText(mk[1].trim(), colorFree);
+        var name = cleanText(mk[1].trim(), noStyle);
         var pos = name.indexOf('：');
         var slot = pos >= 0 ? name.slice(0, pos) : name;
         var shown = pos >= 0 ? name.slice(pos + 1) : '';
         if (shown.trim()) {
-          // 有显示名就照用。`＠A：？？？` 的问号是游戏故意的，不能换成真名。
           name = shown.trim();
         } else if (Object.prototype.hasOwnProperty.call(slots, slot)) {
-          // 只有写成 `＠A`（没给显示名）时才回退到槽位真名
           name = slots[slot];
         }
         speaker = name;
@@ -911,6 +995,9 @@ var DEFAULT_CFG = {
   colors: true,
   annotateBare: true,
   ruby: true,
+  fontMarks: true,
+  alignMarks: true,
+  structMarks: true,
   outputMode: 'merged'      // merged = 合并成一个 / split = 按节分开打 zip
 };
 
@@ -1241,7 +1328,10 @@ function buildStyle() {
     transitions: !!S.cfg.transitions,
     colors: !!S.cfg.colors,
     annotateBare: !!S.cfg.annotateBare,
-    ruby: !!S.cfg.ruby
+    ruby: !!S.cfg.ruby,
+    fontMarks: !!S.cfg.fontMarks,
+    alignMarks: !!S.cfg.alignMarks,
+    structMarks: !!S.cfg.structMarks
   });
 }
 
@@ -1469,6 +1559,9 @@ function renderSettings() {
 
   [['transitions', '转场锚点', '场景切换时插一行'],
    ['colors', '颜色强调', '彩色文字框成『蓝：…』'],
+   ['fontMarks', '字号标记', '放大缩小写成〔大〕〔小〕'],
+   ['alignMarks', '对齐标记', '居中右对齐写成〔居中〕'],
+   ['structMarks', '结构标记', '分支点写成［分支点］'],
    ['annotateBare', '纯标点说明', '只剩省略号时注明原文如此'],
    ['ruby', '小字注音', '导出成 正文〈小字〉']
   ].forEach(function (item) {
